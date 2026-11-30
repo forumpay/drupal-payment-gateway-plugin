@@ -3,6 +3,7 @@
 namespace Drupal\commerce_forumpay\Plugin\Commerce\PaymentGateway;
 
 use Drupal\commerce_forumpay\Config;
+use Drupal\commerce_forumpay\UrlValidator;
 use Drupal\commerce_payment\Plugin\Commerce\PaymentGateway\OffsitePaymentGatewayBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Url;
@@ -100,7 +101,7 @@ class ForumPayRedirect extends OffsitePaymentGatewayBase {
             '#title' => $this->t('Webhook URL'),
             '#default_value' => $this->configuration['webhook_url'],
             '#description' => Markup::create($this->t(
-                'Optional: This URL should point to the endpoint that will handle the webhook events.<br>' .
+                'Optional: This HTTPS URL should point to the endpoint that will handle the webhook events.<br>' .
                 'Typically, it should be: <b><i>@url</i></b><br>' .
                 'This URL will override the default setting for your API keys on your ForumPay Account.<br>' .
                 'Ensure that the URL is publicly accessible and can handle the incoming webhook events securely.',
@@ -117,7 +118,7 @@ class ForumPayRedirect extends OffsitePaymentGatewayBase {
             '#type' => 'url',
             '#title' => $this->t('Custom environment URL'),
             '#default_value' => $this->configuration['api_url_override'],
-            '#description' => $this->t('Optional: URL to the API server. This value will override the default setting. Only used for debugging.'),
+            '#description' => $this->t('Optional: HTTPS URL to the API server. This value will override the default setting. Only used for debugging.'),
             '#required' => FALSE,
         ];
 
@@ -269,12 +270,21 @@ class ForumPayRedirect extends OffsitePaymentGatewayBase {
         $rawSecret = trim((string) ($values['api_key'] ?? ''));
         $apiEnv = (string) ($values['api_url'] ?? '');
         $apiUrlOverride = trim((string) ($values['api_url_override'] ?? ''));
+        $webhookUrl = trim((string) ($values['webhook_url'] ?? ''));
         $hasStoredApiKey = !empty($this->configuration['api_key']);
 
         if ($apiUser === '') {
             $form_state->setErrorByName('api_user',
                 $this->t('API User field is required.')
             );
+        }
+
+        if ($apiUrlOverride !== '' && ($error = UrlValidator::apiUrlError($apiUrlOverride)) !== null) {
+            $form_state->setErrorByName('api_url_override', $error);
+        }
+
+        if ($webhookUrl !== '' && ($error = UrlValidator::webhookUrlError($webhookUrl)) !== null) {
+            $form_state->setErrorByName('webhook_url', $error);
         }
 
         $config = new Config($this->configuration);

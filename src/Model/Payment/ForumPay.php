@@ -4,6 +4,7 @@ namespace Drupal\commerce_forumpay\Model\Payment;
 
 use Drupal\commerce_forumpay\Model\Data\Payer\Payer;
 use ForumPay\PaymentGateway\PHPClient\Http\Exception\ApiExceptionInterface;
+use ForumPay\PaymentGateway\PHPClient\Response\MeResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\PingResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\RequestKycResponse;
 use Drupal\commerce_forumpay\Exception\ForumPayException;
@@ -16,6 +17,7 @@ use ForumPay\PaymentGateway\PHPClient\Response\GetRateResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetWalletAppsResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\StartPaymentResponse;
 use Drupal\commerce_forumpay\Config;
+use Drupal\commerce_forumpay\UrlValidator;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -24,9 +26,9 @@ use Psr\Log\LoggerInterface;
 class ForumPay
 {
     /**
-     * @var PaymentGatewayApiInterface
+     * @var PaymentGatewayApiInterface|null
      */
-    private PaymentGatewayApiInterface $apiClient;
+    private ?PaymentGatewayApiInterface $apiClient = null;
 
     /**
      * @var OrderManager
@@ -51,12 +53,6 @@ class ForumPay
         $this->orderManager = $orderManager;
         $this->psrLogger = $psrLogger;
         $this->config = $config;
-
-        $this->apiClient = $this->initApiClient(
-            $config->getApiUrl(),
-            $config->getMerchantApiUser(),
-            $config->getMerchantApiSecret(),
-        );
     }
 
     /**
@@ -93,8 +89,24 @@ class ForumPay
         string $webhookUrl
     ): PingResponse
     {
-        $apiUrl = trim($apiUrlOverride !== '' ? $apiUrlOverride : $apiEnv);
-        if ($apiUrl === '' || filter_var($apiUrl, FILTER_VALIDATE_URL) === false) {
+        $apiUrlOverride = trim($apiUrlOverride);
+        if ($apiUrlOverride !== '' && ($error = UrlValidator::apiUrlError($apiUrlOverride)) !== null) {
+            throw new ForumPayException(
+                $error,
+                UrlValidator::INVALID_URL_ERROR_CODE
+            );
+        }
+
+        $webhookUrl = trim($webhookUrl);
+        if ($webhookUrl !== '' && ($error = UrlValidator::webhookUrlError($webhookUrl)) !== null) {
+            throw new ForumPayException(
+                $error,
+                UrlValidator::INVALID_URL_ERROR_CODE
+            );
+        }
+
+        $apiUrl = $apiUrlOverride !== '' ? $apiUrlOverride : trim($apiEnv);
+        if (!UrlValidator::isAllowedApiUrl($apiUrl)) {
             throw new ForumPayException('Invalid API environment URL.');
         }
 
@@ -105,6 +117,44 @@ class ForumPay
             $credentials['apiUser'],
             $credentials['apiSecret'],
         )->ping($webhookUrl);
+    }
+
+    /**
+     * Fetch the authenticated API key profile, including permissions.
+     *
+     * @param string $apiEnv
+     * @param string $apiKey
+     * @param string $apiSecret
+     * @param string $apiUrlOverride
+     * @return MeResponse
+     */
+    public function getMe(
+        string $apiEnv,
+        string $apiKey,
+        string $apiSecret,
+        string $apiUrlOverride
+    ): MeResponse
+    {
+        $apiUrlOverride = trim($apiUrlOverride);
+        if ($apiUrlOverride !== '' && ($error = UrlValidator::apiUrlError($apiUrlOverride)) !== null) {
+            throw new ForumPayException(
+                $error,
+                UrlValidator::INVALID_URL_ERROR_CODE
+            );
+        }
+
+        $apiUrl = $apiUrlOverride !== '' ? $apiUrlOverride : trim($apiEnv);
+        if (!UrlValidator::isAllowedApiUrl($apiUrl)) {
+            throw new ForumPayException('Invalid API environment URL.');
+        }
+
+        $credentials = $this->config->resolveCredentials($apiEnv, $apiUrlOverride, $apiKey, $apiSecret);
+
+        return $this->initApiClient(
+            $apiUrl,
+            $credentials['apiUser'],
+            $credentials['apiSecret'],
+        )->getMe();
     }
 
     /**
@@ -122,7 +172,7 @@ class ForumPay
             throw new \Exception('Store currency could not be determined');
         }
 
-        return $this->apiClient->getCurrencyList($currency);
+        return $this->getApiClient()->getCurrencyList($currency);
     }
 
     /**
@@ -135,7 +185,7 @@ class ForumPay
      */
     public function getRate(string $orderId, string $currency): GetRateResponse
     {
-        return $this->apiClient->getRate(
+        return $this->getApiClient()->getRate(
             $this->config->getPosId(),
             $this->orderManager->getOrderCurrency($orderId),
             $this->orderManager->getOrderTotal($orderId),
@@ -157,7 +207,7 @@ class ForumPay
      */
     public function getRates(string $orderId, string $currencies)
     {
-        return $this->apiClient->getRates(
+        return $this->getApiClient()->getRates(
             $this->config->getPosId(),
             $this->orderManager->getOrderCurrency($orderId),
             $this->orderManager->getOrderTotal($orderId),
@@ -177,7 +227,7 @@ class ForumPay
      */
     public function requestKyc(string $orderId): RequestKycResponse
     {
-        return $this->apiClient->requestKyc($this->orderManager->getOrderCustomerEmail($orderId));
+        return $this->getApiClient()->requestKyc($this->orderManager->getOrderCustomerEmail($orderId));
     }
 
     /**
@@ -198,7 +248,7 @@ class ForumPay
         ?Payer $payer
     ): StartPaymentResponse
     {
-        $response = $this->apiClient->startPayment(
+        $response = $this->getApiClient()->startPayment(
             $this->config->getPosId(),
             $this->orderManager->getOrderCurrency($orderId),
             $paymentId,
@@ -264,7 +314,7 @@ class ForumPay
         $address = $meta['address'];
         $cryptoCurrency = $meta['currency'];
 
-        $response = $this->apiClient->checkPayment(
+        $response = $this->getApiClient()->checkPayment(
             $this->config->getPosId(),
             $cryptoCurrency,
             $paymentId,
@@ -321,7 +371,7 @@ class ForumPay
      */
     public function cancelPayment(string $paymentId, string $currency, string $address, string $reason = '', string $description = '')
     {
-        $this->apiClient->cancelPayment(
+        $this->getApiClient()->cancelPayment(
             $this->config->getPosId(),
             $currency,
             $paymentId,
@@ -339,7 +389,7 @@ class ForumPay
      */
     private function cancelAllPayments(string $orderId, $existingPaymentId)
     {
-        $existingPayments = $this->apiClient->getTransactions(null, null, $orderId);
+        $existingPayments = $this->getApiClient()->getTransactions(null, null, $orderId);
 
         /** @var TransactionInvoice $existingPayment */
         foreach ($existingPayments->getInvoices() as $existingPayment) {
@@ -375,7 +425,7 @@ class ForumPay
      */
     private function checkAllPaymentsAreCanceled(string $orderId): bool
     {
-        $existingPayments = $this->apiClient->getTransactions(null, null, $orderId);
+        $existingPayments = $this->getApiClient()->getTransactions(null, null, $orderId);
 
         /** @var TransactionInvoice $existingPayment */
         foreach ($existingPayments->getInvoices() as $existingPayment) {
@@ -471,7 +521,38 @@ class ForumPay
      */
     public function getWalletApps(): GetWalletAppsResponse
     {
-        return $this->apiClient->getWalletApps();
+        return $this->getApiClient()->getWalletApps();
+    }
+
+    /**
+     * Create the API client from the saved settings on first use, so a saved custom environment URL that
+     * is no longer allowed (e.g. http:// saved before HTTPS was required) fails the request with a clear
+     * error instead of a fatal error on every plugin request.
+     *
+     * @return PaymentGatewayApiInterface
+     * @throws ForumPayException
+     */
+    private function getApiClient(): PaymentGatewayApiInterface
+    {
+        if ($this->apiClient !== null) {
+            return $this->apiClient;
+        }
+
+        $apiUrlOverride = trim((string) $this->config->getApiUrlOverride());
+        if ($apiUrlOverride !== '' && ($error = UrlValidator::apiUrlError($apiUrlOverride)) !== null) {
+            throw new ForumPayException(
+                $error,
+                UrlValidator::INVALID_URL_ERROR_CODE
+            );
+        }
+
+        $this->apiClient = $this->initApiClient(
+            trim((string) $this->config->getApiUrl()),
+            (string) $this->config->getMerchantApiUser(),
+            (string) $this->config->getMerchantApiSecret()
+        );
+
+        return $this->apiClient;
     }
 
     private function initApiClient($apiUrl, $apiUser, $apiSecret): PaymentGatewayApiInterface
@@ -481,7 +562,7 @@ class ForumPay
             $apiUser,
             $apiSecret,
             sprintf(
-                "fp-pgw[%s] %s %s %s on PHP",
+                "fp-pgw[%s] Drupal %s Commerce %s on PHP %s",
                 $this->config->getVersion(),
                 $this->config->getDrupalVersion(),
                 $this->config->getDrupalCommerceVersion(),

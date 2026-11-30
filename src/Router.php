@@ -14,9 +14,9 @@ use Drupal\commerce_forumpay\Model\GetCurrencyRates;
 use Drupal\commerce_forumpay\Model\GetWalletApps;
 use Drupal\commerce_forumpay\Model\Payment\ForumPay;
 use Drupal\commerce_forumpay\Model\Payment\OrderManager;
-use Drupal\commerce_forumpay\Model\Ping;
 use Drupal\commerce_forumpay\Model\RestoreCart;
 use Drupal\commerce_forumpay\Model\StartPayment;
+use Drupal\commerce_forumpay\Model\TestCredentials;
 use Drupal\commerce_forumpay\Model\Webhook;
 
 /**
@@ -76,7 +76,7 @@ class Router
             'startPayment' => new StartPayment($this->forumPay, $this->logger),
             'checkPayment' => new CheckPayment($this->forumPay, $this->logger),
             'cancelPayment' => new CancelPayment($this->forumPay, $this->logger),
-            'ping' => new Ping($this->forumPay, $this->logger),
+            'testCredentials' => new TestCredentials($this->forumPay, $this->logger),
             'webhook' => new Webhook($this->forumPay, $this->logger),
             'restoreCart' => new RestoreCart($this->forumPay, $this->logger),
             'syncPayment' => new CheckPayment($this->forumPay, $this->logger),
@@ -115,7 +115,7 @@ class Router
             return;
         }
 
-        if (in_array($route, ['ping', 'syncPayment'], true)) {
+        if (in_array($route, ['syncPayment', 'testCredentials'], true)) {
             $this->orderManager->validateAdminAccess();
             return;
         }

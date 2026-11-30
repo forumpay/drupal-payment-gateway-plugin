@@ -3,10 +3,9 @@
 namespace Drupal\commerce_forumpay\Model\Data;
 
 /**
- * Dto for ping response
+ * Dto for test-credentials response
  */
-
-class Ping
+class TestCredentials
 {
     /**
      * Message
@@ -30,17 +29,34 @@ class Ping
     private ?WebhookPingResponse $webhookPingResponse;
 
     /**
-     * Ping DTO constructor
+     * Evaluated API key permissions status for Drupal.
      *
+     * @var string|null
+     */
+    private ?string $permissionsStatus;
+
+    /**
+     * Raw enabled capability names from the /me API response.
+     *
+     * @var array|null
+     */
+    private ?array $permissions;
+
+    /**
+     * TestCredentials DTO constructor
      */
     public function __construct(
         string $message,
         ?string $webhookSuccess = null,
-        ?WebhookPingResponse $webhookPingResponse = null
+        ?WebhookPingResponse $webhookPingResponse = null,
+        ?string $permissionsStatus = null,
+        ?array $permissions = null
     ) {
         $this->message = $message;
         $this->webhookSuccess = $webhookSuccess;
         $this->webhookPingResponse = $webhookPingResponse;
+        $this->permissionsStatus = $permissionsStatus;
+        $this->permissions = $permissions;
     }
 
     /**
@@ -68,8 +84,22 @@ class Ping
     }
 
     /**
-     * Return empty array
-     *
+     * @return string|null
+     */
+    public function getPermissionsStatus(): ?string
+    {
+        return $this->permissionsStatus;
+    }
+
+    /**
+     * @return array|null
+     */
+    public function getPermissions(): ?array
+    {
+        return $this->permissions;
+    }
+
+    /**
      * @return array
      */
     public function toArray(): array
@@ -78,6 +108,8 @@ class Ping
             'message' => $this->message,
             'webhookSuccess' => $this->webhookSuccess,
             'webhookPingResponse' => $this->webhookPingResponse?->toArray(),
+            'permissionsStatus' => $this->permissionsStatus,
+            'permissions' => $this->permissions,
         ];
     }
 }

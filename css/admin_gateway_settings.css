@@ -1,0 +1,56 @@
+.ui-dialog.forumpay-api-test-dialog {
+  width: 560px !important;
+  max-width: calc(100vw - 3rem);
+}
+
+.ui-dialog.forumpay-api-test-dialog .ui-dialog-content {
+  word-break: break-word;
+}
+
+.forumpay-api-test-result .messages {
+  margin-bottom: 1.5rem;
+}
+
+.forumpay-api-test-result .messages:last-child {
+  margin-bottom: 0;
+}
+
+.forumpay-api-test-result .forumpay-test-heading {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: 0.6rem;
+}
+
+.forumpay-api-test-result .forumpay-test-label {
+  font-weight: 400;
+}
+
+.forumpay-api-test-result .forumpay-test-emphasis {
+  font-weight: 600;
+}
+
+.forumpay-api-test-result .forumpay-permissions-list {
+  margin-top: 0.8rem;
+}
+
+.forumpay-api-test-result .forumpay-permission-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.forumpay-api-test-result .forumpay-permission-chip {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  color: #1b1b1b;
+  background: #fff;
+  border: 1px solid #c2c2c2;
+  border-radius: 2px;
+  font-family: Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.6;
+  word-break: normal;
+}

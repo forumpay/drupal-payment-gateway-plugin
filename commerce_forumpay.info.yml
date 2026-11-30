@@ -2,6 +2,7 @@ name: 'ForumPay Crypto Payments'
 type: module
 description: 'ForumPay Crypto Payments for Drupal'
 package: Commerce
+version: '1.5.0'
 dependencies:
   - commerce:commerce
   - commerce:commerce_payment

@@ -58,6 +58,50 @@ class WebhookPingResponse
     }
 
     /**
+     * Build a webhook ping DTO from the API webhook result.
+     *
+     * @param array|null $result
+     * @return self|null
+     */
+    public static function fromArray(?array $result): ?self
+    {
+        if (!$result) {
+            return null;
+        }
+
+        $responseBody = $result['response_body'] ?? null;
+
+        if (is_string($responseBody) && $responseBody !== '') {
+            $decoded = json_decode($responseBody);
+            if (is_object($decoded) && isset($decoded->message) && is_string($decoded->message)) {
+                $responseBody = $decoded->message;
+            }
+        }
+
+        return new self(
+            $result['status'] ?? 'unknown',
+            $result['duration'] ?? 0,
+            $result['webhook_url'] ?? '',
+            $result['response_code'] ?? null,
+            $responseBody,
+        );
+    }
+
+    /**
+     * Compare this ping against the expected response body.
+     *
+     * @param string $expectedBody
+     * @return string
+     */
+    public function resolveSuccess(string $expectedBody): string
+    {
+        return $this->status === 'ok'
+            && hash_equals($expectedBody, $this->responseBody ?? '')
+            ? 'OK'
+            : 'FAILED';
+    }
+
+    /**
      * @return string
      */
     public function getStatus(): string

@@ -6,14 +6,18 @@ use Drupal\commerce_forumpay\Exception\ForumPayException;
 use Drupal\commerce_forumpay\Exception\ForumPayHttpException;
 use Drupal\commerce_forumpay\Logger\ForumPayLogger;
 use Drupal\commerce_forumpay\Model\Data\WebhookPingResponse;
+use Drupal\commerce_forumpay\Model\Payment\ApiKeyPermissionsEvaluator;
 use Drupal\commerce_forumpay\Model\Payment\ForumPay;
 use Drupal\commerce_forumpay\Request;
+use Drupal\Component\Utility\Crypt;
 use ForumPay\PaymentGateway\PHPClient\Http\Exception\ApiExceptionInterface;
 use ForumPay\PaymentGateway\PHPClient\Http\Exception\InvalidApiResponseException;
 use ForumPay\PaymentGateway\PHPClient\Http\Exception\InvalidResponseStatusCodeException;
-use Drupal\Component\Utility\Crypt;
 
-class Ping
+/**
+ * Test API credentials: Ping for connectivity, then /Me for permissions.
+ */
+class TestCredentials
 {
     /**
      * ForumPay payment model
@@ -41,10 +45,10 @@ class Ping
         $this->logger = $logger;
     }
 
-    public function execute(Request $request): ?\Drupal\commerce_forumpay\Model\Data\Ping
+    public function execute(Request $request): ?\Drupal\commerce_forumpay\Model\Data\TestCredentials
     {
         try {
-            $this->logger->info('Ping entrypoint called.');
+            $this->logger->info('TestCredentials entrypoint called.');
 
             try {
                 $apiEnv = $request->getRequired('apiEnv');
@@ -60,35 +64,35 @@ class Ping
 
             $response = $this->forumPay->ping($apiEnv, $apiKey, $apiSecret, $apiUrlOverride, $webhookUrl);
             $this->logger->debug('Ping response.', ['response' => $response->toArray()]);
-            $this->logger->info('Ping entrypoint finished.');
 
-            $webhookPingResult = $response->getWebhookResult();
-
-            if ($webhookPingResult) {
-                $decoded = json_decode($webhookPingResult['response_body'] ?? '');
-                $responseBody = (is_object($decoded) && isset($decoded->message))
-                    ? $decoded->message
-                    : ($webhookPingResult['response_body'] ?? null);
-
-                $webhookPing = new WebhookPingResponse(
-                    $webhookPingResult['status'],
-                    $webhookPingResult['duration'],
-                    $webhookPingResult['webhook_url'],
-                    $webhookPingResult['response_code'],
-                    $responseBody,
-                );
-
-                $webhookSuccess = $webhookPingResult['status'] === 'ok'
-                    && Crypt::hashBase64($this->forumPay->getInstanceIdentifier()) === $webhookPing->getResponseBody();
-
-                return new \Drupal\commerce_forumpay\Model\Data\Ping(
-                    'OK',
-                    $webhookSuccess ? 'OK' : 'FAILED',
-                    $webhookPing
-                );
+            $permissions = null;
+            try {
+                $permissions = $this->forumPay
+                    ->getMe($apiEnv, $apiKey, $apiSecret, $apiUrlOverride)
+                    ->getApiPermissions();
+            } catch (ApiExceptionInterface $e) {
+                $this->logger->logApiException($e);
             }
+            $permissionsStatus = ApiKeyPermissionsEvaluator::evaluate($permissions);
+            $this->logger->debug('GetMe permissions evaluated.', [
+                'permissionsStatus' => $permissionsStatus,
+                'permissions' => $permissions,
+            ]);
 
-            return new \Drupal\commerce_forumpay\Model\Data\Ping('OK');
+            $this->logger->info('TestCredentials entrypoint finished.');
+
+            $webhookPing = WebhookPingResponse::fromArray($response->getWebhookResult());
+            $webhookSuccess = $webhookPing
+                ? $webhookPing->resolveSuccess(Crypt::hashBase64($this->forumPay->getInstanceIdentifier()))
+                : null;
+
+            return new \Drupal\commerce_forumpay\Model\Data\TestCredentials(
+                'OK',
+                $webhookSuccess,
+                $webhookPing,
+                $permissionsStatus,
+                $permissions
+            );
 
         } catch (ForumPayException $e) {
             $this->logger->error($e->getMessage(), $e->getTrace());
@@ -98,10 +102,10 @@ class Ping
             throw new ForumPayHttpException($e->getMessage(), intval(0));
         } catch (InvalidResponseStatusCodeException $e) {
             $this->logger->logApiException($e);
-            throw new ForumPayHttpException($e->getMessage(),$e->getResponseStatusCode() ?? 500);
+            throw new ForumPayHttpException($e->getMessage(), $e->getResponseStatusCode() ?? 500);
         } catch (ApiExceptionInterface $e) {
             $this->logger->logApiException($e);
-            throw new ForumPayHttpException($e->getMessage(),$e->getCode() ?? 500);
+            throw new ForumPayHttpException($e->getMessage(), $e->getCode() ?? 500);
         } catch (\Exception $e) {
             $this->logger->critical($e->getMessage(), $e->getTrace());
             throw new \Exception($e->getMessage(), 500, $e);

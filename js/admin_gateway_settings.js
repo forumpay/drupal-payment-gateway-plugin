@@ -10,6 +10,7 @@ jQuery(document).ready(function($) {
   $('#drupal_forumpay_api_test').css('margin', 0);
 
   const SECRET_MASK = '******';
+  const INVALID_URL_ERROR_CODE = 4022;
   const $apiEnv = $('#edit-configuration-forumpay-api-url');
   const $override = $('#edit-configuration-forumpay-api-url-override');
   const $secret = $('#edit-configuration-forumpay-api-key');
@@ -144,6 +145,199 @@ jQuery(document).ready(function($) {
 
   $('[id^="edit-configuration-forumpay-network-processing-fee-paid-by"]').not('[id*="merchant-notice"]').change(toggleMerchantNotice);
 
+  function escapeHtml(text) {
+    return $('<div>').text(text == null ? '' : String(text)).html();
+  }
+
+  function emphasizeSellPermission(text) {
+    const phrase = 'Can perform Payments (can_sell)';
+    const escapedPhrase = escapeHtml(phrase);
+    const replacement = '<strong class="forumpay-test-emphasis">' +
+      escapeHtml('Can perform Payments') + '</strong> (<code>can_sell</code>)';
+
+    return escapeHtml(text).split(escapedPhrase).join(replacement);
+  }
+
+  function headingHtml(text) {
+    return '<div class="forumpay-test-heading">' + escapeHtml(text) + '</div>';
+  }
+
+  function labeledRow(label, valueHtml) {
+    return '<div><span class="forumpay-test-label">' + escapeHtml(label) +
+      '</span> ' + valueHtml + '</div>';
+  }
+
+  const permissionNotices = {
+    MISSING_PERMISSIONS: {
+      messageClass: 'messages--error',
+      text: 'This API key cannot sell. Create an API key with Can perform Payments (can_sell) enabled, then use that key here. Checkout will not work until then.',
+    },
+    EXCESS_PERMISSIONS: {
+      messageClass: 'messages--warning',
+      text: 'This API key has more permissions than Drupal needs. Create a new API key with only Can perform Payments (can_sell), then use that key here.',
+    },
+    UNKNOWN: {
+      messageClass: 'messages--warning',
+      text: 'API key permissions could not be verified.',
+    },
+  };
+
+  function buildPermissionsNoticeHtml(permissionsStatus, permissions) {
+    const notice = permissionNotices[permissionsStatus];
+    if (!notice) {
+      return '';
+    }
+
+    const chips = Array.isArray(permissions) && permissions.length > 0
+      ? permissions.map(function (permission) {
+          return '<code class="forumpay-permission-chip">' +
+            escapeHtml(permission) + '</code>';
+        }).join('')
+      : '<em>' + escapeHtml('none') + '</em>';
+    const enabledHtml = Array.isArray(permissions)
+      ? '<div class="forumpay-permissions-list">' +
+        '<div class="forumpay-test-label">' +
+        escapeHtml('Enabled permissions:') + '</div>' +
+        '<div class="forumpay-permission-chips">' + chips + '</div>' +
+        '</div>'
+      : '';
+
+    return '<div class="messages ' + notice.messageClass + '">' +
+      headingHtml('API Key Permissions') +
+      '<div>' + emphasizeSellPermission(notice.text) + '</div>' +
+      enabledHtml +
+      '</div>';
+  }
+
+  function buildConnectionHtml(response) {
+    const message = response && response.message;
+    const permissionsStatus = response && response.permissionsStatus;
+    const credentialsOk = message === 'OK';
+    const missingPermissions = permissionsStatus === 'MISSING_PERMISSIONS';
+    const isSuccess = credentialsOk && !missingPermissions;
+    const messageClass = missingPermissions
+      ? 'messages--error'
+      : (isSuccess ? 'messages--status' : 'messages--warning');
+    const heading = missingPermissions
+      ? 'API Test Failed'
+      : (isSuccess ? 'API Test Successful' : 'API Test Results');
+    const status = missingPermissions
+      ? 'This API key cannot sell'
+      : (isSuccess
+        ? 'Connected to ForumPay successfully'
+        : 'Connection issues detected');
+
+    return '<div class="messages ' + messageClass + '">' +
+      headingHtml(heading) +
+      labeledRow('Server Response:', escapeHtml(message)) +
+      labeledRow('API Status:', escapeHtml(status)) +
+      '</div>';
+  }
+
+  // Delivery status values come from the ForumPay webhook notification (last_status).
+  function webhookFailureReason(status, responseCode) {
+    switch (status) {
+      case 'ok':
+        // Delivered with a 2xx response, but the body was not this shop's webhook reply
+        return 'Wrong response body';
+      case 'wrong_response_code':
+        return responseCode ? 'Wrong response code (HTTP ' + responseCode + ')' : 'Wrong response code';
+      case 'timeout':
+        return 'Timeout';
+      case 'connection_error':
+        return 'Connection error';
+      case 'system_error':
+        return 'System error';
+      default:
+        return 'Unknown error';
+    }
+  }
+
+  function buildWebhookHtml(response) {
+    const webhookSuccess = response && response.webhookSuccess;
+    const webhook = response && response.webhookPingResponse;
+    if (!webhookSuccess || !webhook) {
+      return '';
+    }
+
+    const isSuccess = webhookSuccess === 'OK';
+    let html = '<div class="messages ' + (isSuccess ? 'messages--status' : 'messages--error') + '">' +
+      headingHtml(isSuccess ? 'Webhook Test Successful' : 'Webhook Test Failed') +
+      labeledRow('Webhook responded:', escapeHtml(webhookSuccess));
+
+    if (isSuccess) {
+      return html + '</div>';
+    }
+
+    html += labeledRow('Reason:', escapeHtml(webhookFailureReason(webhook.status, webhook.responseCode)));
+
+    if (webhook.duration !== undefined && webhook.duration !== null) {
+      html += labeledRow('Duration:', escapeHtml(webhook.duration) + ' ' + escapeHtml('seconds'));
+    }
+
+    if (webhook.webhookUrl) {
+      html += labeledRow('Webhook URL:', escapeHtml(webhook.webhookUrl));
+    }
+
+    if (webhook.responseCode) {
+      html += labeledRow('Response Code:', escapeHtml(webhook.responseCode));
+    }
+
+    if (webhook.responseBody) {
+      html += labeledRow('Response Body:', escapeHtml(webhook.responseBody));
+    }
+
+    return html + '</div>';
+  }
+
+  function showTestResult(title, contentHtml) {
+    const $content = $('<div class="forumpay-api-test-result"></div>').html(contentHtml);
+    const dialog = Drupal.dialog($content.get(0), {
+      title: title,
+      width: 560,
+      dialogClass: 'forumpay-api-test-dialog',
+      buttons: [{
+        text: Drupal.t('Close'),
+        click: function () {
+          dialog.close();
+        }
+      }]
+    });
+    dialog.showModal();
+  }
+
+  function formatErrorMessage(error) {
+    if (error?.responseJSON?.code === INVALID_URL_ERROR_CODE) {
+      return error.responseJSON.message;
+    }
+
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(now.getUTCDate()).padStart(2, '0');
+    const hours = String(now.getUTCHours()).padStart(2, '0');
+    const minutes = String(now.getUTCMinutes()).padStart(2, '0');
+    const seconds = String(now.getUTCSeconds()).padStart(2, '0');
+    const currentDateTimeUTC = year + '-' + month + '-' + day + ' ' +
+      hours + ':' + minutes + ':' + seconds + ' UTC';
+
+    let message = '';
+
+    if (error?.responseJSON?.code > 0) {
+      message += error.responseJSON.code + ' - ';
+    }
+
+    message += error?.responseJSON?.message ??
+      'Unknown error occurred. Please contact support.';
+    message += '\n\nDate: ' + currentDateTimeUTC;
+
+    if (error?.responseJSON?.cfray_id) {
+      message += '\nRay Id: ' + error.responseJSON.cfray_id;
+    }
+
+    return message;
+  }
+
   $('#drupal_forumpay_api_test').on('click', function(e) {
     e.preventDefault();
 
@@ -158,9 +352,8 @@ jQuery(document).ready(function($) {
     $button.prop('disabled', true);
     $button.text('Testing ...');
 
-    // You can perform AJAX calls or other logic here
     $.ajax({
-      url: baseUrl + "/forumpay-api?act=ping",
+      url: baseUrl + "/forumpay-api?act=testCredentials",
       type: 'POST',
       contentType: 'application/json',
       dataType: 'json',
@@ -176,59 +369,29 @@ jQuery(document).ready(function($) {
         $button.text(originalText);
         syncEnvChangeUi();
 
-        const {webhookSuccess, webhookPingResponse, message} = response || {};
-        const {status, duration, webhookUrl, responseCode, responseBody} = webhookPingResponse || {};
-
-        if (!webhookSuccess || !webhookPingResponse) {
-          alert(`Server responded: ${message}`);
-          return;
-        }
-
-        if (webhookSuccess === 'OK') {
-          alert(`Server responded: ${message}\n\nWebhook responded: ${webhookSuccess}`);
-          return;
-        }
-
-        alert(`Server responded: ${response?.message}\n\nWebhook responded: ${webhookSuccess}
-          Status: ${status}
-          Duration: ${duration} seconds
-          Webhook URL: ${webhookUrl}
-          ${responseCode ? `Response Code: ${responseCode}` : ''}
-          ${responseBody ? `Response Body: ${responseBody}` : ''}
-        `);
-        },
-        error: function(error) {
-          $button.prop('disabled', false);
-          $button.text(originalText);
-          syncEnvChangeUi();
-          const now = new Date();
-
-          // Extract the UTC components
-          const year = now.getUTCFullYear();
-          const month = String(now.getUTCMonth() + 1).padStart(2, '0'); // Months are zero-indexed, so add 1
-          const day = String(now.getUTCDate()).padStart(2, '0');
-          const hours = String(now.getUTCHours()).padStart(2, '0');
-          const minutes = String(now.getUTCMinutes()).padStart(2, '0');
-          const seconds = String(now.getUTCSeconds()).padStart(2, '0');
-
-          // Format the date and time in UTC
-          const currentDateTimeUTC = `${year}-${month}-${day} ${hours}:${minutes}:${seconds} UTC`;
-
-          var message = '';
-
-          if (error?.responseJSON?.code > 0) {
-            message += error.responseJSON.code + ' - ';
-          }
-
-          message += error?.responseJSON?.message ?? "Unknown error occurred. Please contact support."
-
-          message += "\n\n" + "Date: " + currentDateTimeUTC;
-          if (error?.responseJSON?.cfray_id) {
-            message += "\n" + "Ray Id: " + error?.responseJSON?.cfray_id;
-          }
-
-          alert(message);
-        }
-      });
+        showTestResult(
+          'API Test Results',
+          buildConnectionHtml(response) +
+          buildPermissionsNoticeHtml(
+            response && response.permissionsStatus,
+            response && response.permissions
+          ) +
+          buildWebhookHtml(response)
+        );
+      },
+      error: function(error) {
+        $button.prop('disabled', false);
+        $button.text(originalText);
+        syncEnvChangeUi();
+        showTestResult(
+          'API Test Error',
+          '<div class="messages messages--error">' +
+          headingHtml('API Test Failed') +
+          '<div>' +
+          escapeHtml(formatErrorMessage(error)).replace(/\n/g, '<br>') +
+          '</div></div>'
+        );
+      }
     });
+  });
 });

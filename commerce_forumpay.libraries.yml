@@ -9,6 +9,13 @@ payform:
 admin_gateway_settings:
   js:
     js/admin_gateway_settings.js: { }
+  css:
+    theme:
+      css/admin_gateway_settings.css: { }
+  dependencies:
+    - core/jquery
+    - core/drupal
+    - core/drupal.dialog
 sync_payment:
   js:
     js/order_edit.js: {}
